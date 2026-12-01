@@ -155,8 +155,8 @@ const KEY='bon_flow_v1';
 const SPEAKERS_DEFAULT=['Bon','Mom','Teacher','Pedestrian','Driver','Stranger'];
 const RATINGS=['good','fair','bad'],TRIG=['on_enter','on_approach','on_condition'],COND=['event_done','count_reached','time_elapsed','option_chosen'];
 const EXPR=['happy','shy','sad','scared','neutral'],TYPES=['say','ask','minigame','cutscene','result','end'];
-/* minigame id -> default params (edit here to add games or change defaults) */
-const MINIGAMES={brush_teeth:{teeth:10},feed:{winCount:8},dress_up:{},collect_leaves:{target:10},run_jump:{}};
+/* starting list only: the real list lives in S.minigames (Minigames tab) */
+const MINIGAME_SEED={brush_teeth:{teeth:10},feed:{winCount:8},dress_up:{},collect_leaves:{target:10},run_jump:{}};
 const TL={say:'Say',ask:'Ask',minigame:'Minigame',cutscene:'Cutscene',result:'Result',end:'End level'};
 let S,ISSUES=[],undoStack=[],lastJSON='',saveTimer=null,snapTaken=false;
 const ui={expScope:'all',voice:{scope:'',lang:'vi',group:'speaker',missing:false,ids:false,types:{dlg:1,opt:1,res:1,quiz:1,lvl:0},msg:''},shut:new Set(),tab:'write',sel:{t:'event',id:null},scope:'event',play:null,artFilter:'all',hist:{doc:'',rows:null,sel:null,loading:false,msg:''},devLevel:'',checksOpen:false,saved:true,openRes:new Set()};
@@ -192,6 +192,8 @@ function fixRes(r){
 function normalize(d){
   d.speakers=d.speakers||SPEAKERS_DEFAULT.slice();
   d.levels=d.levels||[];d.tasks=d.tasks||[];
+  if(!Array.isArray(d.minigames))d.minigames=Object.keys(MINIGAME_SEED).map(k=>({id:k,rules:'',params:clone(MINIGAME_SEED[k])}));
+  d.minigames.forEach(m=>{m.rules=m.rules||'';if(m.params===undefined||m.params===null)m.params={}});
   if(!Array.isArray(d.chapters)||!d.chapters.length)d.chapters=[{id:'CH_1',titleVi:'Một ngày',titleEn:'A Day'}];
   d.levels.forEach(l=>{if(!d.chapters.some(c=>c.id===l.chapter))l.chapter=d.chapters[0].id});
   d.levels.forEach(l=>{l.scenes=l.scenes||[];l.quiz=l.quiz||[];
@@ -250,6 +252,7 @@ function ensureSel(){
   else ui.sel={t:'none',id:null};
 }
 function nextNum(prefix,ids){let m=0;ids.forEach(i=>{if(i.startsWith(prefix)){const n=parseInt(i.slice(prefix.length),10);if(!isNaN(n)&&String(n)===i.slice(prefix.length))m=Math.max(m,n)}});return m+1}
+const mgIds=()=>S.minigames.map(m=>m.id);
 function nextSeqId(sibs,fallback,taken){
   const re=/^(.*\D)(\d+)$/,ms=sibs.map(x=>re.exec(x)).filter(Boolean);
   const pre=ms.length?ms[ms.length-1][1]:fallback;let n=0;
@@ -278,6 +281,7 @@ const mv=(arr,i,d)=>{const j=i+d;if(j<0||j>=arr.length)return;const t=arr[i];arr
 function runChecks(){
   const out=[],names={};
   allEvents().forEach(({ev})=>{names[ev.name]=(names[ev.name]||0)+1});
+  S.minigames.forEach(m=>{if(!m.params||typeof m.params!=='object'||Array.isArray(m.params))out.push({sev:'error',msg:'Minigame "'+m.id+'": default parameters are not a valid JSON object',ev:null,st:null,where:'MiniGames tab'})});
   S.chapters.forEach(ch=>chLevels(ch.id).forEach(lv=>lv.scenes.forEach(sc=>{
     const sw=(lv.titleEn||lv.id)+' / '+(sc.name||sc.id),sadd=(sev,msg)=>out.push({sev,msg,ev:null,sc:sc.id,st:null,where:sw});
     const rids=sc.rooms.map(r=>r.id);
@@ -330,6 +334,7 @@ function runChecks(){
       if((st.type==='minigame'||st.type==='cutscene')&&!st.text.trim())add('error',n+'description is empty',st);
       if(st.type==='minigame'){
         if(!st.minigameId)add('error',n+'minigame is not chosen',st);
+        else if(!mgIds().includes(st.minigameId))add('error',n+'minigame "'+st.minigameId+'" is not in the MiniGames list',st);
         if(!st.params||typeof st.params!=='object'||Array.isArray(st.params))add('error',n+'params is not a valid JSON object',st);
       }
       if(st.type==='ask'){
@@ -385,7 +390,7 @@ function autosize(t){t.style.height='auto';t.style.height=Math.max(34,t.scrollHe
 function renderTop(){
   const e=ISSUES.filter(x=>x.sev==='error').length,w=ISSUES.filter(x=>x.sev==='warn').length;
   $('#top').innerHTML='<h1>Bon Day - Flow Writer</h1><div class="tabs">'+
-   ['write:Write','voice:Voice','speakers:Speakers','artist:Artist','history:History','dev:Dev'].map(t=>{const[k,l]=t.split(':');return '<button class="tab'+(ui.tab===k?' on':'')+'" data-act="tab" data-v="'+k+'">'+l+'</button>'}).join('')+'</div><span class="sp"></span>'+
+   ['write:Write','voice:Voice','speakers:Speakers','minigames:MiniGames','artist:Artist','history:History','dev:Dev'].map(t=>{const[k,l]=t.split(':');return '<button class="tab'+(ui.tab===k?' on':'')+'" data-act="tab" data-v="'+k+'">'+l+'</button>'}).join('')+'</div><span class="sp"></span>'+
    peersTopHTML()+(()=>{const m=mediaStats();return '<span class="hint" title="Text fields with VI text: how many have EN text, VI audio, EN audio">EN '+m.en+'/'+m.tot+' | Audio VI '+m.av+' EN '+m.ae+'</span>'})()+'<span id="saved" class="'+(SB.status==='error'?'bad':'')+'">'+statusText()+'</span>'+
    '<button class="btn" data-act="undo"'+(canUndo()?'':' disabled')+'>Undo</button>'+
    '<button class="btn" data-act="checks"><span class="badge '+(e?'err':w?'warn':'ok')+'">'+(e?e+' errors':w?w+' warnings':'All OK')+(e&&w?', '+w+' warnings':'')+'</span></button>'+
@@ -425,6 +430,7 @@ function renderCenter(){
   const c=$('#center');
   if(ui.tab==='artist'){c.innerHTML='<div class="wrap">'+artistHTML()+'</div>';return}
   if(ui.tab==='voice'){c.innerHTML='<div class="wrap" style="max-width:1100px">'+voiceHTML()+'</div>';return}
+  if(ui.tab==='minigames'){c.innerHTML='<div class="wrap" style="max-width:1000px">'+minigamesHTML()+'</div>';return}
   if(ui.tab==='speakers'){c.innerHTML='<div class="wrap">'+speakersHTML()+'</div>';return}
   if(ui.tab==='history'){c.innerHTML='<div class="wrap">'+historyHTML()+'</div>';return}
   if(ui.tab==='dev'){c.innerHTML='<div class="wrap">'+devHTML()+'</div>';return}
@@ -515,8 +521,9 @@ function stepHTML(f,st,i){
     if(st.type==='minigame'){
       h+='<div class="hint" style="margin:-4px 0 6px">Numbers in this description are for humans only. The game reads Parameters below.</div>';
       const bad=typeof st.params==='string';
-      h+='<div class="grid2">'+field('Minigame',sel({...c,f:'minigameId'},[['','Choose...'],...(Object.keys(MINIGAMES).includes(st.minigameId)||!st.minigameId?Object.keys(MINIGAMES):[...Object.keys(MINIGAMES),st.minigameId]).map(m=>[m,m])],st.minigameId||''))+
-       field('Parameters (JSON object, for example {"teeth":10})',area({...c,f:'params'},bad?st.params:JSON.stringify(st.params||{}),2))+'</div><div class="perr" data-perr="'+esc(st.id)+'">'+(bad?'Not valid JSON object':'')+'</div>';
+      const mgDef=S.minigames.find(x=>x.id===st.minigameId);
+      h+='<div class="grid2">'+field('Minigame',sel({...c,f:'minigameId'},[['','Choose...'],...(mgIds().includes(st.minigameId)||!st.minigameId?mgIds():[...mgIds(),st.minigameId]).map(m=>[m,m])],st.minigameId||''))+
+       field('Parameters (JSON object, for example {"teeth":10})',area({...c,f:'params'},bad?st.params:JSON.stringify(st.params||{}),2))+'</div><div class="perr" data-perr="'+esc(st.id)+'">'+(bad?'Not valid JSON object':'')+'</div>'+(mgDef&&mgDef.rules?'<div class="hint" style="margin-top:4px"><b>Rules:</b> '+esc(mgDef.rules)+'</div>':'');
     }
   }else if(st.type==='result'){
     h+=resultHTML({...c,res:1},st.result||emptyResult());
@@ -604,6 +611,25 @@ function mediaIssues(){
   });
   return out;
 }
+/* ---------- minigames ---------- */
+function mgUse(){const u={};allEvents().forEach(({ev})=>ev.steps.forEach(st=>{if(st.type==='minigame'&&st.minigameId)u[st.minigameId]=(u[st.minigameId]||0)+1}));return u}
+const MG_ID=/^[a-z][a-z0-9_]*$/;
+function minigamesHTML(){
+  const u=mgUse();
+  let h='<h2>MiniGames</h2><div class="hint" style="margin-bottom:8px">The list of minigames. In the Write tab a Minigame step picks one of these. <b>Default parameters</b> fill the step when you choose the game. The game (Unity) reads the id and the parameters. <b>Rules</b> are written for the team to read.</div>'+
+   '<div class="bar"><div style="width:260px"><input id="newmg" placeholder="new_minigame_id (a-z, 0-9, _)"></div>'+btn('addMinigame','+ Add minigame',{},'btn sm pri')+'</div>';
+  if(!S.minigames.length)return h+'<div class="empty">No minigames yet.</div>';
+  S.minigames.forEach(m=>{
+    const bad=typeof m.params==='string',c={mg:m.id};
+    h+='<div class="card" style="margin-bottom:10px"><div class="grid2"><div><div class="hint">ID (rename here, steps update)</div><input class="mono" data-act="mgRename" data-id="'+esc(m.id)+'" value="'+esc(m.id)+'"></div>'+
+     '<div style="padding-top:18px" class="hint">Used in '+(u[m.id]||0)+' step(s)</div></div>'+
+     field('Rules (how the minigame is played)',area({...c,f:'rules'},m.rules||'',3))+
+     field('Default parameters (JSON object, for example {"teeth":10})',area({...c,f:'params'},bad?m.params:JSON.stringify(m.params||{}),2))+
+     '<div class="perr" data-perr="'+esc(m.id)+'">'+(bad?'Not valid JSON object':'')+'</div>'+
+     '<div class="bar">'+btn('delMinigame','Delete',{id:m.id},'btn sm danger')+'</div></div>';
+  });
+  return h;
+}
 /* ---------- speakers ---------- */
 function speakerUse(){const u={};allEvents().forEach(({ev})=>ev.steps.forEach(st=>{if(st.speaker)u[st.speaker]=(u[st.speaker]||0)+1}));return u}
 function speakersHTML(){
@@ -641,7 +667,7 @@ function exportOk(){
   return n?confirm('There are '+n+' errors. Export anyway?'):true;
 }
 function exportData(onlyLv){
-  return{schema:'bon-day-flow/2',exportedAt:new Date().toISOString(),assetBaseUrl:CFG.url?publicUrl(''):'',speakers:S.speakers,tasks:S.tasks,chapters:S.chapters.map((c,i)=>({...c,order:i+1})),
+  return{schema:'bon-day-flow/2',exportedAt:new Date().toISOString(),assetBaseUrl:CFG.url?publicUrl(''):'',speakers:S.speakers,tasks:S.tasks,minigames:S.minigames,chapters:S.chapters.map((c,i)=>({...c,order:i+1})),
     levels:sortedLevels().filter(l=>!onlyLv||l.id===onlyLv).map((l,i)=>({...l,order:i+1,scenes:l.scenes.map((s,j)=>{const{hudTime,bonStart,...sr}=s;return{...sr,order:j+1,rooms:s.rooms,events:s.events.map(e=>({...e}))}})}))};
 }
 function scriptText(levels){
@@ -667,7 +693,7 @@ function devHTML(){
   const data=exportData();const subset={...data,levels:data.levels.filter(l=>!ui.devLevel||l.id===ui.devLevel)};
   return '<h2>Dev view</h2><div class="bar"><div style="width:220px">'+sel({act:'devLevel'},[['','All levels'],...sortedLevels().map(l=>[l.id,(((S.chapters.find(c=>c.id===l.chapter))||{}).titleEn||'')+' / '+(l.titleEn||l.id)])],ui.devLevel)+'</div><span class="sp"></span>'+
    btn('dlZip','Download all (JSON + files, .zip)',{},'btn sm pri')+btn('dlJson','JSON only')+btn('dlTxt','Script (.txt)')+btn('copyJson','Copy JSON')+'</div><div class="hint" id="zip-msg" style="margin-bottom:6px">The zip has bon_day_flow.json, the script, and audio/vi/ and audio/en/ folders. Files are named OWNERID_field_lang.ext. Each audio entry (aud) in the JSON has a "file" path inside the zip.</div>'+
-   '<div class="card"><b>Rules</b><div class="hint">Flow: scene is complete when all its events are done. on_approach events have no fixed order and fire once. Option "next": DONE ends the event, RETRY asks again (chosen button dimmed), RESTART_EVENT replays from step 1, GOTO:&lt;step id&gt; jumps to that step. Error = errorOverride if set, else 1 when rating is bad. Stars per scene: 0 errors = 3, 1-2 = 2, 3+ = 1. Level stars = average of scene stars, rounded down. Step and option IDs never change once created.<br><b>Rooms:</b> a scene has rooms (rooms[]), left to right in array order. Gameobjects belong to a room. startRoom = room where Bon begins. Each event has a room. Room disableAfterEvent = event id; the room closes after that event is done and Bon has left it. <b>Order:</b> the order of the events array in a scene is the order they run in the game. <b>Minigame step:</b> minigameId (one of the list) and params (JSON object). <b>End step:</b> type end; when its event finishes the scene ends, then Quiz, then Lesson.<br>condition_param formats: event_done = event id; count_reached = variable>=N; time_elapsed = seconds; option_chosen = option id.</div></div>'+
+   '<div class="card"><b>Rules</b><div class="hint">Flow: scene is complete when all its events are done. on_approach events have no fixed order and fire once. Option "next": DONE ends the event, RETRY asks again (chosen button dimmed), RESTART_EVENT replays from step 1, GOTO:&lt;step id&gt; jumps to that step. Error = errorOverride if set, else 1 when rating is bad. Stars per scene: 0 errors = 3, 1-2 = 2, 3+ = 1. Level stars = average of scene stars, rounded down. Step and option IDs never change once created.<br><b>Rooms:</b> a scene has rooms (rooms[]), left to right in array order. Gameobjects belong to a room. startRoom = room where Bon begins. Each event has a room. Room disableAfterEvent = event id; the room closes after that event is done and Bon has left it. <b>Order:</b> the order of the events array in a scene is the order they run in the game. <b>Minigame step:</b> minigameId (one of the MiniGames tab list) and params (JSON object). The MiniGames tab also has the rules and default params of each game; the export has a minigames list. <b>End step:</b> type end; when its event finishes the scene ends, then Quiz, then Lesson.<br>condition_param formats: event_done = event id; count_reached = variable>=N; time_elapsed = seconds; option_chosen = option id.</div></div>'+
    '<details style="margin:10px 0"><summary class="hint" style="cursor:pointer">Migrations (one-time)</summary><div class="card"><div class="hint" style="margin-bottom:6px">Sets up scene MORNING_S1 with rooms Bedroom, Bathroom, Dining and the event order. A History snapshot is saved first. It does not touch any text or voice.</div><div class="bar">'+btn('applyMorning','Apply Morning room layout')+'</div></div></details>'+
    '<h2>Audio and image files</h2>'+assetTableHTML()+'<div class="bar">'+(SB.ready?btn('storage','Check storage')+btn('cleanStorage','Delete unused files'):'')+'<span class="hint" id="storage-msg"></span></div>'+
    '<h2>Script</h2><pre class="script">'+esc(scriptText(subset.levels))+'</pre>'+
@@ -743,6 +769,7 @@ function applyNext(nx){
 function target(d){
   let o=null;
   if(d.task!==undefined)return S.tasks.find(x=>x.id===d.task);
+  if(d.mg!==undefined)return S.minigames.find(x=>x.id===d.mg);
   if(d.ch!==undefined&&d.lv===undefined)return S.chapters.find(x=>x.id===d.ch);
   if(d.qi!==undefined){const l=findLevel(d.lv);return l&&l.quiz[+d.qi]}
   if(d.op!==undefined){const f=findEvent(d.ev),st=f&&f.ev.steps.find(s=>s.id===d.st);o=st&&st.options.find(x=>x.id===d.op)}
@@ -785,14 +812,14 @@ function onField(e){
   if(f==='minigameId'){
     o.minigameId=val;
     const empty=o.params===undefined||o.params===null||o.params===''||(typeof o.params==='object'&&!Object.keys(o.params).length);
-    if(empty&&MINIGAMES[val])o.params=clone(MINIGAMES[val]);
+    const mg=S.minigames.find(x=>x.id===val);if(empty&&mg&&typeof mg.params==='object')o.params=clone(mg.params);
     changed();render();return;
   }
   if(f==='params'){
     let v;try{v=JSON.parse(val)}catch(_){v=null}
     const ok=v!==null&&typeof v==='object'&&!Array.isArray(v);
     o.params=ok?v:val;
-    const pe=document.querySelector('[data-perr="'+(el.dataset.st||'')+'"]');if(pe)pe.textContent=ok?'':'Not valid JSON object';
+    const pe=document.querySelector('[data-perr="'+(el.dataset.st||el.dataset.mg||'')+'"]');if(pe)pe.textContent=ok?'':'Not valid JSON object';
     changed();clearTimeout(onField.t);onField.t=setTimeout(()=>{ISSUES=runChecks();renderTop();renderTree();renderChecks()},400);return;
   }
   if(f==='gameobjects')o[f]=val.split('\n').map(x=>x.trim()).filter(Boolean);
@@ -811,6 +838,13 @@ document.addEventListener('input',onField);
 document.addEventListener('change',e=>{
   onField(e);
   const el=e.target;
+  if(el.tagName==='INPUT'&&el.dataset.act==='mgRename'){
+    const old=el.dataset.id,nv=el.value.trim(),m=S.minigames.find(x=>x.id===old);
+    if(!m)return;
+    if(!MG_ID.test(nv)||(nv!==old&&mgIds().includes(nv))){alert('The id must be unique and use only a-z, 0-9 and _ (starting with a letter).');render();return}
+    if(nv!==old)mutate(()=>{m.id=nv;allEvents().forEach(({ev})=>ev.steps.forEach(st=>{if(st.type==='minigame'&&st.minigameId===old)st.minigameId=nv}))});
+    return;
+  }
   if(el.tagName==='INPUT'&&el.dataset.act==='spkRename'){
     const i=+el.dataset.i,old=S.speakers[i],nv=el.value.trim();
     if(!nv||(nv!==old&&S.speakers.includes(nv))){alert('The name must be unique and not empty.');render();return}
@@ -934,6 +968,8 @@ document.addEventListener('click',e=>{
     case 'playAudio':{try{const au=new Audio(publicUrl(d.path));au.play()}catch(err){}break}
     case 'signout':signOut();break;
     case 'dlZip':if(exportOk())downloadZip();break;
+    case 'addMinigame':{const v=($('#newmg').value||'').trim();if(!MG_ID.test(v)){alert('Use only a-z, 0-9 and _ , starting with a letter.');break}if(mgIds().includes(v)){alert('That minigame already exists.');break}mutate(()=>{S.minigames.push({id:v,rules:'',params:{}})});break}
+    case 'delMinigame':{const n=mgUse()[d.id]||0;if(n){alert('"'+d.id+'" is used in '+n+' step(s). Change those steps first.');break}if(confirm('Delete minigame "'+d.id+'"?'))mutate(()=>{S.minigames=S.minigames.filter(m=>m.id!==d.id)});break}
     case 'addSpeaker':{const v=($('#newspk').value||'').trim();if(v&&!S.speakers.includes(v))mutate(()=>{S.speakers.push(v)});else if(v)alert('That speaker already exists.');break}
     case 'delSpeaker':{const n=S.speakers[+d.i];if((speakerUse()[n]||0)>0){alert('"'+n+'" is used in '+speakerUse()[n]+' steps. Change those steps first.');break}if(confirm('Delete speaker "'+n+'"?'))mutate(()=>{S.speakers.splice(+d.i,1)});break}
     case 'histPreview':ui.hist.sel=+d.hid;render();break;
@@ -1040,10 +1076,10 @@ function mergeById(base,local,remote){
 }
 
 /* ---------- sync state ---------- */
-const APP_VER=5;
+const APP_VER=6;
 const SB={delLevels:new Set(),prevLevels:new Set(),client:null,user:null,email:'',ready:false,docs:{},status:'idle',pushing:false,again:false,timer:null,retry:null,ch:null,peers:{},lastTrack:''};
 function localDocs(){
-  const o={meta:{speakers:S.speakers,chapters:S.chapters,levelIds:S.levels.map(l=>l.id),ver:APP_VER},tasks:{items:S.tasks||[]}};
+  const o={meta:{speakers:S.speakers,chapters:S.chapters,minigames:S.minigames,levelIds:S.levels.map(l=>l.id),ver:APP_VER},tasks:{items:S.tasks||[]}};
   S.levels.forEach(l=>{const{order,...rest}=l;o['level:'+l.id]=rest});
   return o;
 }
@@ -1052,7 +1088,7 @@ function stateFromDocs(m){
   Object.keys(m).forEach(id=>{if(id.startsWith('level:'))lv[id.slice(6)]=m[id]});
   const ids=(meta.levelIds||[]).filter(id=>lv[id]);
   Object.keys(lv).forEach(id=>{if(!ids.includes(id))ids.push(id)});
-  return normalize({speakers:meta.speakers||SPEAKERS_DEFAULT.slice(),chapters:meta.chapters,tasks:(m.tasks&&m.tasks.items)||[],levels:ids.map(id=>lv[id])});
+  return normalize({speakers:meta.speakers||SPEAKERS_DEFAULT.slice(),chapters:meta.chapters,minigames:meta.minigames,tasks:(m.tasks&&m.tasks.items)||[],levels:ids.map(id=>lv[id])});
 }
 const rowBase=r=>({rev:r.rev,data:r.data,json:canon(r.data)});
 function saveBase(){writeCache()}
@@ -1380,7 +1416,7 @@ async function downloadZip(){
 function sumDoc(id,d){
   if(!d)return '';
   if(id==='tasks'){const it=d.items||[];return it.length+' tasks ('+it.filter(x=>x.done).length+' done)'}
-  if(id==='meta')return (d.speakers||[]).length+' speakers, '+(d.chapters||[]).length+' chapters, '+(d.levelIds||[]).length+' levels';
+  if(id==='meta')return (d.speakers||[]).length+' speakers, '+(d.chapters||[]).length+' chapters, '+(d.minigames||[]).length+' minigames, '+(d.levelIds||[]).length+' levels';
   let sc=0,ev=0,st=0;(d.scenes||[]).forEach(s=>{sc++;(s.events||[]).forEach(e=>{ev++;st+=(e.steps||[]).length})});
   return sc+' scenes, '+ev+' events, '+st+' steps, '+(d.quiz||[]).length+' quiz questions';
 }
@@ -1418,6 +1454,7 @@ async function restoreVersion(hid){
   else if(id==='meta'){
     if(Array.isArray(d.speakers))S.speakers=d.speakers;
     if(Array.isArray(d.chapters)&&d.chapters.length)S.chapters=d.chapters;
+    if(Array.isArray(d.minigames))S.minigames=d.minigames;
     if(Array.isArray(d.levelIds)){const m=new Map(S.levels.map(l=>[l.id,l]));S.levels=[...d.levelIds.filter(x=>m.has(x)).map(x=>m.get(x)),...S.levels.filter(l=>!d.levelIds.includes(l.id))]}
   }else if(id.startsWith('level:')){
     const lid=id.slice(6),lv=normalize({speakers:[],levels:[d]}).levels[0],i=S.levels.findIndex(l=>l.id===lid);
@@ -1427,7 +1464,7 @@ async function restoreVersion(hid){
 }
 function historyHTML(){
   const h=ui.hist;
-  const docs=[['tasks','Artist tasks'],['meta','Speakers, chapters and level order'],...sortedLevels().map(l=>['level:'+l.id,'Level: '+(l.titleEn||l.id)])];
+  const docs=[['tasks','Artist tasks'],['meta','Speakers, chapters, minigames and level order'],...sortedLevels().map(l=>['level:'+l.id,'Level: '+(l.titleEn||l.id)])];
   let o='<h2>History</h2><div class="hint" style="margin-bottom:8px">The server keeps a snapshot of each part about every 10 minutes, for 14 days. Pick a part, look at a version, then restore it. A restore applies to everyone.</div>'+
     '<div class="bar"><div style="width:300px">'+sel({act:'histDoc'},[['','Choose a part...'],...docs],h.doc)+'</div>'+btn('snapNow','Save a snapshot now')+'</div>'+(h.msg?'<div class="hint" style="margin-bottom:8px">'+esc(h.msg)+'</div>':'');
   if(!SB.ready)return o+'<div class="empty">Sign in to see the history.</div>';
