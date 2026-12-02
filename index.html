@@ -159,7 +159,7 @@ const EXPR=['happy','shy','sad','scared','neutral'],TYPES=['say','ask','minigame
 const MINIGAME_SEED={brush_teeth:{teeth:10},feed:{winCount:8},dress_up:{},collect_leaves:{target:10},run_jump:{}};
 const TL={say:'Say',ask:'Ask',minigame:'Minigame',cutscene:'Cutscene',result:'Result',end:'End level'};
 let S,ISSUES=[],undoStack=[],lastJSON='',saveTimer=null,snapTaken=false;
-const ui={expScope:'all',voice:{scope:'',lang:'vi',group:'speaker',missing:false,ids:false,types:{dlg:1,opt:1,res:1,quiz:1,lvl:0},msg:''},shut:new Set(),tab:'write',sel:{t:'event',id:null},scope:'event',play:null,artFilter:'all',hist:{doc:'',rows:null,sel:null,loading:false,msg:''},devLevel:'',checksOpen:false,saved:true,openRes:new Set()};
+const ui={pgender:'boy',expScope:'all',voice:{scope:'',lang:'vi',group:'speaker',missing:false,ids:false,types:{dlg:1,opt:1,res:1,quiz:1,lvl:0},msg:''},shut:new Set(),tab:'write',sel:{t:'event',id:null},scope:'event',play:null,artFilter:'all',hist:{doc:'',rows:null,sel:null,loading:false,msg:''},devLevel:'',checksOpen:false,saved:true,openRes:new Set()};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -188,6 +188,7 @@ function fixRes(r){
   if(!r)return;
   if(r.notes===undefined){const p=[];if(r.illustration)p.push('Illustration: '+r.illustration);if(r.animation)p.push('Animation: '+r.animation);r.notes=p.join('\n')}
   delete r.illustration;delete r.animation;
+  if(r.image){if(!r.imageBoy)r.imageBoy=r.image;delete r.image}
 }
 function normalize(d){
   d.speakers=d.speakers||SPEAKERS_DEFAULT.slice();
@@ -356,7 +357,8 @@ function runChecks(){
 function resCheck(r,m,st,add){
   if(!r.title.trim()||!r.text.trim())add('error',m+'result needs a title and text',st);
   if(r.text.length>160)add('warn',m+'result text is over 160 characters ('+r.text.length+')',st);
-  if(!(r.image&&r.image.path))add('warn',m+'result has no image',st);
+  {const nb=!(r.imageBoy&&r.imageBoy.path),ng=!(r.imageGirl&&r.imageGirl.path);
+   if(nb||ng)add('warn',m+'result has no '+(nb&&ng?'boy image and no girl image':nb?'boy image':'girl image'),st)}
 }
 
 /* ---------- html helpers ---------- */
@@ -554,7 +556,7 @@ function optHTML(f,st,o,j){
 }
 function resultHTML(c,r){
   return '<div class="res">'+bi(c,r,'title','Result title')+field('Bon expression',sel({...c,f:'expression'},EXPR,r.expression))+bi(c,r,'text','Result text',2)+bi(c,r,'tip','Tip')+
-   field('Result image (one image, same for VI and EN)',imageCtl(c,r))+
+   '<div class="grid2">'+field('Boy image (shown when the player picks the boy)',imageCtl(c,r,'imageBoy'))+field('Girl image (shown when the player picks the girl)',imageCtl(c,r,'imageGirl'))+'</div>'+
    field('Notes (for dev, art and content)',area({...c,f:'notes'},r.notes||'',2))+'</div>';
 }
 /* bilingual field: VI + EN text, each with its own audio upload */
@@ -708,7 +710,7 @@ function dl(name,text,type){
 const starsFor=n=>n===0?3:n<=2?2:1;
 function renderPreview(){
   const el=$('#preview'),p=ui.play;
-  let h='<div class="ptop"><b>Preview</b><span class="sp"></span><div style="width:110px">'+sel({act:'pscope'},[['event','Event'],['scene','Scene'],['level','Level']],ui.scope)+'</div>'+btn('play',p?'Restart':'Play',{},'btn sm pri')+'</div>';
+  let h='<div class="ptop"><b>Preview</b><span class="sp"></span><div style="width:110px">'+sel({act:'pscope'},[['event','Event'],['scene','Scene'],['level','Level']],ui.scope)+'</div><div class="bar" style="gap:2px">'+btn('pgender','Boy',{g:'boy'},'btn sm'+(ui.pgender==='boy'?' pri':''))+btn('pgender','Girl',{g:'girl'},'btn sm'+(ui.pgender==='girl'?' pri':''))+'</div>'+btn('play',p?'Restart':'Play',{},'btn sm pri')+'</div>';
   if(!p)h+='<div class="empty">Pick an event, then press Play to try it like a player.</div>';
   else if(p.done)h+=summaryHTML(p);
   else h+=stageHTML(p);
@@ -961,7 +963,8 @@ document.addEventListener('click',e=>{
     case 'vBulk':$('#bulkfile').click();break;
     case 'upload':pendingUpload={...d};delete pendingUpload.act;$('#assetfile').click();break;
     case 'uploadImg':pendingImage={...d};delete pendingImage.act;$('#imgfile').click();break;
-    case 'delImage':{const o=target(d);if(o&&o.image)mutate(()=>{delete o.image});break}
+    case 'delImage':{const o=target(d);if(o&&d.k&&o[d.k])mutate(()=>{delete o[d.k]});break}
+    case 'pgender':ui.pgender=d.g;renderPreview();break;
     case 'delAudio':{const o=target(d);if(o&&o.aud&&o.aud[d.k])mutate(()=>{delete o.aud[d.k]});break}
     case 'addTask':mutate(()=>{S.tasks.unshift({id:'T_'+Date.now().toString(36),title:'',desc:'',done:false,link:''});ui.artFilter=ui.artFilter==='done'?'all':ui.artFilter});break;
     case 'delTask':if(confirm('Delete this task?'))mutate(()=>{S.tasks=S.tasks.filter(x=>x.id!==d.task)});break;
@@ -1076,7 +1079,7 @@ function mergeById(base,local,remote){
 }
 
 /* ---------- sync state ---------- */
-const APP_VER=6;
+const APP_VER=7;
 const SB={delLevels:new Set(),prevLevels:new Set(),client:null,user:null,email:'',ready:false,docs:{},status:'idle',pushing:false,again:false,timer:null,retry:null,ch:null,peers:{},lastTrack:''};
 function localDocs(){
   const o={meta:{speakers:S.speakers,chapters:S.chapters,minigames:S.minigames,levelIds:S.levels.map(l=>l.id),ver:APP_VER},tasks:{items:S.tasks||[]}};
@@ -1396,7 +1399,7 @@ async function downloadZip(){
   const say=t=>{const m=$('#zip-msg');if(m)m.textContent=t},enc=new TextEncoder();
   const data=exportData();
   const levels=JSON.parse(JSON.stringify(data.levels.filter(l=>!ui.devLevel||l.id===ui.devLevel)));
-  const list=[];eachAudio((a,owner,k)=>{a.file=zipName(owner,k,a);list.push(a)},levels);eachImage((a,owner)=>{a.file=imgZipName(owner,a);list.push(a)},levels);
+  const list=[];eachAudio((a,owner,k)=>{a.file=zipName(owner,k,a);list.push(a)},levels);eachImage((a,owner,w,lv,who)=>{a.file=imgZipName(owner,a,who);list.push(a)},levels);
   const files=[{name:'bon_day_flow.json',data:enc.encode(JSON.stringify({...data,levels},null,1))},{name:'bon_day_script.txt',data:enc.encode(scriptText(levels))}];
   const cache=new Map(),fail=[];let i=0;
   for(const a of list){
@@ -1609,14 +1612,15 @@ async function applyMorning(){
 
 /* ---------- result image: one image per result screen, no language ---------- */
 function resImg(r){
-  if(!r||!r.image||!r.image.path)return '';
-  try{return '<img src="'+publicUrl(r.image.path)+'" style="display:block;max-width:100%;max-height:180px;margin:0 auto 8px;border-radius:8px" alt="">'}catch(e){return ''}
+  const im=r&&r[ui.pgender==='girl'?'imageGirl':'imageBoy'];
+  if(!im||!im.path)return '';
+  try{return '<img src="'+publicUrl(im.path)+'" style="display:block;max-width:100%;max-height:180px;margin:0 auto 8px;border-radius:8px" alt="">'}catch(e){return ''}
 }
-function imageCtl(c,r){
-  const im=r&&r.image;
+function imageCtl(c,r,key){
+  const im=r&&r[key],dk={...c,k:key};
   if(!SB.ready)return '<div class="hint">Sign in to upload an image.</div>';
-  if(!im||!im.path)return '<div class="aud"><button class="btn sm" data-act="uploadImg" '+A(c)+'>+ Image</button><span class="hint">png, jpg, webp or gif, up to 20 MB</span></div>';
-  return '<div class="aud"><a href="'+publicUrl(im.path)+'" target="_blank" rel="noopener"><img src="'+publicUrl(im.path)+'" style="height:72px;max-width:160px;object-fit:contain;border:1px solid #dde1ea;border-radius:6px;background:#fff" alt=""></a><span class="aname" title="'+esc(im.name)+'">'+esc(im.name)+'</span>'+ib('uploadImg','Replace',c)+ib('delImage','Remove',c,true)+'</div>';
+  if(!im||!im.path)return '<div class="aud"><button class="btn sm" data-act="uploadImg" '+A(dk)+'>+ Image</button><span class="hint">png, jpg, webp or gif, up to 20 MB</span></div>';
+  return '<div class="aud"><a href="'+publicUrl(im.path)+'" target="_blank" rel="noopener"><img src="'+publicUrl(im.path)+'" style="height:72px;max-width:160px;object-fit:contain;border:1px solid #dde1ea;border-radius:6px;background:#fff" alt=""></a><span class="aname" title="'+esc(im.name)+'">'+esc(im.name)+'</span>'+ib('uploadImg','Replace',dk)+ib('delImage','Remove',dk,true)+'</div>';
 }
 async function uploadImage(d,file){
   if(!SB.ready){alert('Sign in first.');return}
@@ -1627,17 +1631,19 @@ async function uploadImage(d,file){
   const{error}=await SB.client.storage.from(BUCKET).upload(path,file,{contentType:file.type||'image/png',cacheControl:'3600'});
   if(error){alert('Upload failed: '+error.message);setStatus(prev);return}
   const o=target(d);if(!o){setStatus(prev);return}
-  snapshot();o.image={path,name:file.name,size:file.size};
+  if(d.k!=='imageBoy'&&d.k!=='imageGirl'){setStatus(prev);return}
+  snapshot();o[d.k]={path,name:file.name,size:file.size};
   changed();renderKeepFocus();
 }
 function eachImage(cb,levels){
   (levels||S.levels).forEach(lv=>(lv.scenes||[]).forEach(sc=>(sc.events||[]).forEach(ev=>(ev.steps||[]).forEach(st=>{
     const w=(sc.name||sc.id)+' / '+(ev.name||ev.id)+' / '+st.id,ln=lv.titleEn||lv.id;
-    if(st.result&&st.result.image&&st.result.image.path)cb(st.result.image,st.id+'_result',w+' result',ln);
-    (st.options||[]).forEach(o=>{if(o.result&&o.result.image&&o.result.image.path)cb(o.result.image,o.id+'_result',w+' / '+o.id+' result',ln)});
+    const each=(res,owner,where)=>[['imageBoy','boy'],['imageGirl','girl']].forEach(([k,who])=>{if(res&&res[k]&&res[k].path)cb(res[k],owner,where+' '+who+' image',ln,who)});
+    each(st.result,st.id+'_result',w+' result');
+    (st.options||[]).forEach(o=>each(o.result,o.id+'_result',w+' / '+o.id+' result'));
   }))));
 }
-const imgZipName=(owner,a)=>{const m=String(a.name||a.path).match(/\.(\w+)$/);return 'images/'+slug(owner)+'.'+((m?m[1]:'png').toLowerCase())};
+const imgZipName=(owner,a,who)=>{const m=String(a.name||a.path).match(/\.(\w+)$/);return 'images/'+slug(owner)+'_'+who+'.'+((m?m[1]:'png').toLowerCase())};
 
 load();ensureSel();render();
 initSync();
