@@ -121,7 +121,7 @@ pre.script{background:#fff;border:1px solid var(--line);border-radius:10px;paddi
 .aud{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:4px}
 .aud audio{height:30px;width:210px}
 .taskhead{display:flex;align-items:center;gap:10px;margin-bottom:6px}
-.card.taskdone{background:#f1faf4;border-color:#cfe9d9}
+.card.tk-done{background:#f1faf4;border-color:#cfe9d9}.card.tk-approved{background:#f3f8ff;border-color:#cfe0f5}.card.tk-needs_test{background:#fffaf0;border-color:#f0dfb8}.card.tk-doing{background:#faf5ff;border-color:#e2d4f3}.card textarea{margin-top:2px}
 @media (max-width:900px){.bi{grid-template-columns:1fr}}
 </style></head><body>
 <header id="top"></header>
@@ -159,7 +159,7 @@ const EXPR=['happy','shy','sad','scared','neutral'],TYPES=['say','ask','minigame
 const MINIGAME_SEED={brush_teeth:{teeth:10},feed:{winCount:8},dress_up:{},collect_leaves:{target:10},run_jump:{}};
 const TL={say:'Say',ask:'Ask',minigame:'Minigame',cutscene:'Cutscene',result:'Result',end:'End level'};
 let S,ISSUES=[],undoStack=[],lastJSON='',saveTimer=null,snapTaken=false;
-const ui={pgender:'boy',expScope:'all',voice:{scope:'',lang:'vi',group:'speaker',missing:false,ids:false,types:{dlg:1,opt:1,res:1,quiz:1,lvl:0},msg:''},shut:new Set(),tab:'write',sel:{t:'event',id:null},scope:'event',play:null,artFilter:'all',hist:{doc:'',rows:null,sel:null,loading:false,msg:''},devLevel:'',checksOpen:false,saved:true,openRes:new Set()};
+const ui={pgender:'boy',expScope:'all',voice:{scope:'',lang:'vi',group:'speaker',missing:false,ids:false,types:{dlg:1,opt:1,res:1,quiz:1,lvl:0},msg:''},shut:new Set(),tab:'write',sel:{t:'event',id:null},scope:'event',play:null,artFilter:'open',hist:{doc:'',rows:null,sel:null,loading:false,msg:''},devLevel:'',checksOpen:false,saved:true,openRes:new Set()};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clone=o=>JSON.parse(JSON.stringify(o));
@@ -190,9 +190,23 @@ function fixRes(r){
   delete r.illustration;delete r.animation;
   if(r.image){if(!r.imageBoy)r.imageBoy=r.image;delete r.image}
 }
+/* artist tasks became dev notes: title and Drive link fold into the description, done becomes a status */
+const TASK_STATUS=[['pending','Pending'],['doing','In progress'],['needs_test','Needs test'],['approved','Approved'],['done','Done']];
+function fixTask(x){
+  if(!x)return;
+  if(x.title!==undefined||x.link!==undefined){
+    const p=[];const ti=(x.title||'').trim(),li=(x.link||'').trim(),de=x.desc||'';
+    if(ti&&!de.includes(ti))p.push(ti);
+    if(de)p.push(de);
+    if(li&&!de.includes(li))p.push(li);
+    x.desc=p.join('\n');delete x.title;delete x.link;
+  }
+  if(!TASK_STATUS.some(s=>s[0]===x.status))x.status=x.done?'done':'pending';
+  delete x.done;
+}
 function normalize(d){
   d.speakers=d.speakers||SPEAKERS_DEFAULT.slice();
-  d.levels=d.levels||[];d.tasks=d.tasks||[];
+  d.levels=d.levels||[];d.tasks=d.tasks||[];d.tasks.forEach(fixTask);
   if(!Array.isArray(d.minigames))d.minigames=Object.keys(MINIGAME_SEED).map(k=>({id:k,rules:'',params:clone(MINIGAME_SEED[k])}));
   d.minigames.forEach(m=>{m.rules=m.rules||'';if(m.params===undefined||m.params===null)m.params={}});
   if(!Array.isArray(d.chapters)||!d.chapters.length)d.chapters=[{id:'CH_1',titleVi:'Một ngày',titleEn:'A Day'}];
@@ -392,7 +406,7 @@ function autosize(t){t.style.height='auto';t.style.height=Math.max(34,t.scrollHe
 function renderTop(){
   const e=ISSUES.filter(x=>x.sev==='error').length,w=ISSUES.filter(x=>x.sev==='warn').length;
   $('#top').innerHTML='<h1>Bon Day - Flow Writer</h1><div class="tabs">'+
-   ['write:Write','voice:Voice','speakers:Speakers','minigames:MiniGames','artist:Artist','history:History','dev:Dev'].map(t=>{const[k,l]=t.split(':');return '<button class="tab'+(ui.tab===k?' on':'')+'" data-act="tab" data-v="'+k+'">'+l+'</button>'}).join('')+'</div><span class="sp"></span>'+
+   ['write:Write','voice:Voice','speakers:Speakers','minigames:MiniGames','artist:Dev notes','history:History','dev:Dev'].map(t=>{const[k,l]=t.split(':');return '<button class="tab'+(ui.tab===k?' on':'')+'" data-act="tab" data-v="'+k+'">'+l+'</button>'}).join('')+'</div><span class="sp"></span>'+
    peersTopHTML()+(()=>{const m=mediaStats();return '<span class="hint" title="Text fields with VI text: how many have EN text, VI audio, EN audio">EN '+m.en+'/'+m.tot+' | Audio VI '+m.av+' EN '+m.ae+'</span>'})()+'<span id="saved" class="'+(SB.status==='error'?'bad':'')+'">'+statusText()+'</span>'+
    '<button class="btn" data-act="undo"'+(canUndo()?'':' disabled')+'>Undo</button>'+
    '<button class="btn" data-act="checks"><span class="badge '+(e?'err':w?'warn':'ok')+'">'+(e?e+' errors':w?w+' warnings':'All OK')+(e&&w?', '+w+' warnings':'')+'</span></button>'+
@@ -642,17 +656,16 @@ function speakersHTML(){
   S.speakers.forEach((n,i)=>{h+='<tr><td><input data-act="spkRename" data-i="'+i+'" value="'+esc(n)+'"></td><td>'+(u[n]||0)+' steps</td><td>'+btn('delSpeaker','Delete',{i},'btn sm danger')+'</td></tr>'});
   return h+'</table>';
 }
-/* ---------- artist tasks (created by hand by the PM) ---------- */
+/* ---------- dev notes (tasks written by the PM / content team for the dev) ---------- */
+const taskTxt=x=>'['+x.id+'] status: '+x.status+'\n'+(x.desc||'(empty)').trim();
 function artistHTML(){
-  const list=S.tasks.filter(x=>ui.artFilter==='all'||(ui.artFilter==='done'?x.done:!x.done));
-  let h='<h2>Artist tasks</h2><div class="bar"><span class="hint">Show</span><div style="width:140px">'+sel({act:'artFilter'},[['todo','To do'],['done','Done'],['all','All']],ui.artFilter)+'</div><span class="sp"></span>'+btn('addTask','+ New task',{},'btn sm pri')+'</div>';
+  const f=ui.artFilter||'open';
+  const list=S.tasks.filter(x=>f==='all'||(f==='open'?x.status!=='done':x.status===f));
+  let h='<h2>Dev notes</h2><div class="bar"><span class="hint">Show</span><div style="width:150px">'+sel({act:'artFilter'},[['open','Open (not done)'],...TASK_STATUS,['all','All']],f)+'</div><span class="sp"></span>'+btn('copyTasks','Copy all tasks ('+S.tasks.length+')',{},'btn sm')+btn('addTask','+ New task',{},'btn sm pri')+'</div>';
   list.forEach(x=>{
     const c={task:x.id};
-    h+='<div class="card'+(x.done?' taskdone':'')+'"><div class="taskhead"><label class="hint" style="white-space:nowrap"><input type="checkbox" style="width:auto" '+A({...c,f:'done'})+(x.done?' checked':'')+'> Done</label><div style="flex:1">'+inp({...c,f:'title'},x.title,'placeholder="Task title"')+'</div>'+btn('delTask','Delete',c,'btn sm danger')+'</div>'+
-      field('Description',area({...c,f:'desc'},x.desc,2))+
-      field('Drive link (the artist adds it when done)',inp({...c,f:'link'},x.link,'placeholder="https://drive.google.com/..."'))+
-      (/^https?:\/\//.test(x.link||'')?'<a href="'+esc(x.link)+'" target="_blank" rel="noopener">Open link</a>':'')+
-      (x.done&&!x.link?'<div class="issue w">Done, but no Drive link yet.</div>':'')+'</div>';
+    h+='<div class="card tk-'+x.status+'"><div class="taskhead"><div style="width:150px">'+sel({...c,f:'status'},TASK_STATUS,x.status)+'</div><span class="hint mono">'+esc(x.id)+'</span><span style="flex:1"></span>'+btn('delTask','Delete',c,'btn sm danger')+'</div>'+
+      area({...c,f:'desc'},x.desc,3)+'</div>';
   });
   if(!list.length)h+='<div class="empty">'+(S.tasks.length?'Nothing in this list.':'No tasks yet. Press "+ New task".')+'</div>';
   return h;
@@ -832,7 +845,7 @@ function onField(e){
   if(el.dataset.rr){render();return}
   if(f==='chapter'&&e.type==='change'){render();return}
   if(f==='name'||f==='titleEn'||f==='titleVi'){renderTree();}
-  if((f==='done')&&ui.tab==='artist'){render();return}
+  if((f==='status')&&ui.tab==='artist'){render();return}
   clearTimeout(onField.t);onField.t=setTimeout(()=>{ISSUES=runChecks();renderTop();renderTree();renderChecks();
     document.querySelectorAll('#center .issue').forEach(x=>x.remove())},400);
 }
@@ -966,7 +979,8 @@ document.addEventListener('click',e=>{
     case 'delImage':{const o=target(d);if(o&&d.k&&o[d.k])mutate(()=>{delete o[d.k]});break}
     case 'pgender':ui.pgender=d.g;renderPreview();break;
     case 'delAudio':{const o=target(d);if(o&&o.aud&&o.aud[d.k])mutate(()=>{delete o.aud[d.k]});break}
-    case 'addTask':mutate(()=>{S.tasks.unshift({id:'T_'+Date.now().toString(36),title:'',desc:'',done:false,link:''});ui.artFilter=ui.artFilter==='done'?'all':ui.artFilter});break;
+    case 'addTask':mutate(()=>{S.tasks.unshift({id:'T_'+Date.now().toString(36),desc:'',status:'pending'});ui.artFilter=ui.artFilter==='done'||ui.artFilter==='approved'||ui.artFilter==='doing'||ui.artFilter==='needs_test'?'all':ui.artFilter});break;
+    case 'copyTasks':{const txt='Dev notes ('+S.tasks.length+' tasks). Statuses: '+TASK_STATUS.map(s=>s[0]).join(', ')+'.\n\n'+S.tasks.map(taskTxt).join('\n\n---\n\n');copyText(txt,el);break}
     case 'delTask':if(confirm('Delete this task?'))mutate(()=>{S.tasks=S.tasks.filter(x=>x.id!==d.task)});break;
     case 'playAudio':{try{const au=new Audio(publicUrl(d.path));au.play()}catch(err){}break}
     case 'signout':signOut();break;
@@ -1079,7 +1093,7 @@ function mergeById(base,local,remote){
 }
 
 /* ---------- sync state ---------- */
-const APP_VER=7;
+const APP_VER=8;
 const SB={delLevels:new Set(),prevLevels:new Set(),client:null,user:null,email:'',ready:false,docs:{},status:'idle',pushing:false,again:false,timer:null,retry:null,ch:null,peers:{},lastTrack:''};
 function localDocs(){
   const o={meta:{speakers:S.speakers,chapters:S.chapters,minigames:S.minigames,levelIds:S.levels.map(l=>l.id),ver:APP_VER},tasks:{items:S.tasks||[]}};
@@ -1418,13 +1432,13 @@ async function downloadZip(){
 /* ---------- version history (restore from the server snapshots) ---------- */
 function sumDoc(id,d){
   if(!d)return '';
-  if(id==='tasks'){const it=d.items||[];return it.length+' tasks ('+it.filter(x=>x.done).length+' done)'}
+  if(id==='tasks'){const it=d.items||[];return it.length+' tasks ('+it.filter(x=>x.done||x.status==='done').length+' done)'}
   if(id==='meta')return (d.speakers||[]).length+' speakers, '+(d.chapters||[]).length+' chapters, '+(d.minigames||[]).length+' minigames, '+(d.levelIds||[]).length+' levels';
   let sc=0,ev=0,st=0;(d.scenes||[]).forEach(s=>{sc++;(s.events||[]).forEach(e=>{ev++;st+=(e.steps||[]).length})});
   return sc+' scenes, '+ev+' events, '+st+' steps, '+(d.quiz||[]).length+' quiz questions';
 }
 function detailDoc(id,d){
-  if(id==='tasks')return '<ul>'+(d.items||[]).map(x=>'<li>'+(x.done?'[done] ':'')+esc(x.title||'(no title)')+'</li>').join('')+'</ul>';
+  if(id==='tasks')return '<ul>'+(d.items||[]).map(x=>'<li>'+(x.status?'['+esc(x.status)+'] ':x.done?'[done] ':'')+esc(((x.title?x.title+' ':'')+(x.desc||'')).slice(0,120)||'(empty)')+'</li>').join('')+'</ul>';
   if(id==='meta')return '<div>Speakers: '+esc((d.speakers||[]).join(', '))+'</div><div>Level order: '+esc((d.levelIds||[]).join(', '))+'</div>';
   return '<ul>'+(d.scenes||[]).map(s=>'<li><b>'+esc(s.name||s.id)+'</b><ul>'+(s.events||[]).map(e=>'<li>'+esc(e.name||e.id)+' ('+(e.steps||[]).length+' steps)</li>').join('')+'</ul></li>').join('')+'</ul>';
 }
@@ -1467,7 +1481,7 @@ async function restoreVersion(hid){
 }
 function historyHTML(){
   const h=ui.hist;
-  const docs=[['tasks','Artist tasks'],['meta','Speakers, chapters, minigames and level order'],...sortedLevels().map(l=>['level:'+l.id,'Level: '+(l.titleEn||l.id)])];
+  const docs=[['tasks','Dev notes'],['meta','Speakers, chapters, minigames and level order'],...sortedLevels().map(l=>['level:'+l.id,'Level: '+(l.titleEn||l.id)])];
   let o='<h2>History</h2><div class="hint" style="margin-bottom:8px">The server keeps a snapshot of each part about every 10 minutes, for 14 days. Pick a part, look at a version, then restore it. A restore applies to everyone.</div>'+
     '<div class="bar"><div style="width:300px">'+sel({act:'histDoc'},[['','Choose a part...'],...docs],h.doc)+'</div>'+btn('snapNow','Save a snapshot now')+'</div>'+(h.msg?'<div class="hint" style="margin-bottom:8px">'+esc(h.msg)+'</div>':'');
   if(!SB.ready)return o+'<div class="empty">Sign in to see the history.</div>';
@@ -1556,11 +1570,11 @@ function voiceHTML(){
   });
   return h;
 }
-async function voiceCopy(i,l,btnEl){
-  const text=VCACHE[i];if(text==null)return;
+async function copyText(text,btnEl){
   try{await navigator.clipboard.writeText(text)}catch(e){const ta=document.createElement('textarea');ta.value=text;document.body.appendChild(ta);ta.select();try{document.execCommand('copy')}catch(_){}ta.remove()}
   if(btnEl){const o=btnEl.textContent;btnEl.textContent='Copied';setTimeout(()=>{btnEl.textContent=o},1200)}
 }
+async function voiceCopy(i,l,btnEl){const text=VCACHE[i];if(text==null)return;return copyText(text,btnEl)}
 async function voiceBulk(files){
   if(!files.length)return;
   const idx={};
